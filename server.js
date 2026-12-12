@@ -162,21 +162,25 @@ app.listen(PORT, '0.0.0.0', () => {
         addLog(`Using pre-installed browser: ${executablePath}`);
 
         client = new Client({
-            authStrategy: new LocalAuth({ dataPath: '/app/wwebjs_session' }),
-            puppeteer: {
-                executablePath,
-                headless: true,
-                args: [
-    '--no-sandbox',
-    '--disable-setuid-sandbox',
-    '--disable-dev-shm-usage',
-    '--disable-gpu',
-    '--no-first-run',
-    '--disable-extensions',
-    '--disable-background-networking'
-     ]
-            }
-        });
+    authStrategy: new LocalAuth({ dataPath: '/app/wwebjs_session' }),
+    authTimeoutMs: 120000,
+    puppeteer: {
+        executablePath,
+        headless: true,
+        timeout: 120000,
+        args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-accelerated-2d-canvas',
+            '--no-first-run',
+            '--no-zygote',
+            '--disable-gpu',
+            '--disable-extensions',
+            '--disable-background-networking'
+        ]
+    }
+});
 
         client.on('qr', async (qr) => {
             clientStatus = 'QR_READY';
