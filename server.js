@@ -33,21 +33,27 @@ function addLog(message) {
     console.log(`[${time}] ${message}`);
 }
 
+// REPLACE your old ensureChromeInstalled() with this version:
 async function ensureChromeInstalled() {
     const cacheDir = '/tmp/chrome-cache';
     const platform = detectBrowserPlatform();
     const version = '146.0.7680.31';
 
-    fs.rmSync(cacheDir, { recursive: true, force: true });
     fs.mkdirSync(cacheDir, { recursive: true });
+    addLog(`Ensuring Chrome ${version} in ${cacheDir}...`);
 
-    addLog(`Installing Chrome ${version} into ${cacheDir}...`);
-    const installed = await install({
+    const installPromise = install({
         browser: Browser.CHROME,
         buildId: version,
         cacheDir,
         platform
     });
+
+    const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Chrome download timed out after 120s')), 120000)
+    );
+
+    const installed = await Promise.race([installPromise, timeoutPromise]);
     addLog(`Chrome ready at: ${installed.executablePath}`);
     return installed.executablePath;
 }
