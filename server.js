@@ -1,6 +1,5 @@
 const express = require('express');
 const { Client, LocalAuth } = require('whatsapp-web.js');
-const { install, Browser, detectBrowserPlatform } = require('@puppeteer/browsers');
 const qrcode = require('qrcode');
 const multer = require('multer');
 const csv = require('csv-parser');
@@ -33,29 +32,18 @@ function addLog(message) {
     console.log(`[${time}] ${message}`);
 }
 
-// REPLACE your old ensureChromeInstalled() with this version:
-async function ensureChromeInstalled() {
-    const cacheDir = '/tmp/chrome-cache';
-    const platform = detectBrowserPlatform();
-    const version = '146.0.7680.31';
+function getChromiumPath() {
+    const candidates = [
+        process.env.CHROME_BIN,
+        '/usr/bin/chromium',
+        '/usr/bin/chromium-browser',
+        '/usr/bin/google-chrome'
+    ].filter(Boolean);
 
-    fs.mkdirSync(cacheDir, { recursive: true });
-    addLog(`Ensuring Chrome ${version} in ${cacheDir}...`);
-
-    const installPromise = install({
-        browser: Browser.CHROME,
-        buildId: version,
-        cacheDir,
-        platform
-    });
-
-    const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Chrome download timed out after 120s')), 120000)
-    );
-
-    const installed = await Promise.race([installPromise, timeoutPromise]);
-    addLog(`Chrome ready at: ${installed.executablePath}`);
-    return installed.executablePath;
+    for (const p of candidates) {
+        if (fs.existsSync(p)) return p;
+    }
+    return null;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -160,17 +148,21 @@ app.post('/api/stop', (req, res) => {
     res.json({ success: true });
 });
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 10000;
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on port ${PORT}`);
 });
 
 (async () => {
     try {
-        const executablePath = await ensureChromeInstalled();
+        const executablePath = getChromiumPath();
+        if (!executablePath) {
+            throw new Error('Chromium binary not found in container.');
+        }
+        addLog(`Using pre-installed browser: ${executablePath}`);
 
         client = new Client({
-            authStrategy: new LocalAuth({ dataPath: '/tmp/wwebjs_session' }),
+            authStrategy: new LocalAuth({ dataPath: '/app/wwebjs_session' }),
             puppeteer: {
                 executablePath,
                 headless: true,
@@ -181,8 +173,7 @@ app.listen(PORT, '0.0.0.0', () => {
                     '--disable-accelerated-2d-canvas',
                     '--no-first-run',
                     '--no-zygote',
-                    '--disable-gpu',
-                    '--single-process'
+                    '--disable-gpu'
                 ]
             }
         });
