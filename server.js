@@ -1,6 +1,5 @@
 const express = require('express');
 const { Client, LocalAuth } = require('whatsapp-web.js');
-const puppeteer = require('puppeteer');
 const qrcode = require('qrcode');
 const multer = require('multer');
 const csv = require('csv-parser');
@@ -31,7 +30,6 @@ function addLog(message) {
     if (logs.length > 150) logs.pop();
     console.log(`[${time}] ${message}`);
 }
-
 
 function findChromeExecutable(baseDir) {
     if (!fs.existsSync(baseDir)) return null;
@@ -72,22 +70,6 @@ const client = new Client({
     }
 });
 
-// Initialize WhatsApp Client configured for Render Linux containers
-const client = new Client({
-    authStrategy: new LocalAuth({ dataPath: './wwebjs_session' }),
-    puppeteer: {
-        headless: true,
-        args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage',
-            '--disable-accelerated-2d-canvas',
-            '--no-first-run',
-            '--no-zygote',
-            '--disable-gpu'
-        ]
-    }
-});
 client.on('qr', async (qr) => {
     clientStatus = 'QR_READY';
     qrCodeDataUrl = await qrcode.toDataURL(qr);
@@ -162,15 +144,10 @@ async function processQueue(contacts, delaySeconds) {
     addLog('Campaign finished.');
 }
 
-
-
-
-// Health check endpoint (useful for UptimeRobot / Render health checks)
 app.get('/health', (req, res) => {
     res.status(200).json({ status: 'ok', whatsapp: clientStatus });
 });
 
-// Status, QR & Logs endpoint
 app.get('/api/status', (req, res) => {
     res.json({
         status: clientStatus,
@@ -180,7 +157,6 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// Upload CSV & Start Campaign
 app.post('/api/send-csv', upload.single('file'), (req, res) => {
     if (clientStatus !== 'READY') {
         return res.status(400).json({ error: 'WhatsApp is not connected yet.' });
@@ -215,7 +191,6 @@ app.post('/api/send-csv', upload.single('file'), (req, res) => {
         });
 });
 
-// Stop Campaign
 app.post('/api/stop', (req, res) => {
     isSending = false;
     res.json({ success: true });
