@@ -32,6 +32,46 @@ function addLog(message) {
     console.log(`[${time}] ${message}`);
 }
 
+
+function findChromeExecutable(baseDir) {
+    if (!fs.existsSync(baseDir)) return null;
+    const stack = [baseDir];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        const entries = fs.readdirSync(current, { withFileTypes: true });
+        for (const entry of entries) {
+            const fullPath = path.join(current, entry.name);
+            if (entry.isDirectory()) {
+                stack.push(fullPath);
+            } else if (entry.name === 'chrome' || entry.name === 'chrome-headless-shell') {
+                return fullPath;
+            }
+        }
+    }
+    return null;
+}
+
+const cacheDir = process.env.PUPPETEER_CACHE_DIR || path.join(__dirname, '.cache', 'puppeteer');
+const detectedChrome = findChromeExecutable(cacheDir);
+addLog(`Chrome cache path: ${cacheDir} | Binary: ${detectedChrome || 'auto'}`);
+
+const client = new Client({
+    authStrategy: new LocalAuth({ dataPath: './wwebjs_session' }),
+    puppeteer: {
+        ...(detectedChrome ? { executablePath: detectedChrome } : {}),
+        headless: true,
+        args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-accelerated-2d-canvas',
+            '--no-first-run',
+            '--no-zygote',
+            '--disable-gpu'
+        ]
+    }
+});
+
 // Initialize WhatsApp Client configured for Render Linux containers
 const client = new Client({
     authStrategy: new LocalAuth({ dataPath: './wwebjs_session' }),
@@ -121,6 +161,9 @@ async function processQueue(contacts, delaySeconds) {
     isSending = false;
     addLog('Campaign finished.');
 }
+
+
+
 
 // Health check endpoint (useful for UptimeRobot / Render health checks)
 app.get('/health', (req, res) => {
