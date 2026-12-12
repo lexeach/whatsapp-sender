@@ -1,5 +1,6 @@
 const express = require('express');
 const { Client, LocalAuth } = require('whatsapp-web.js');
+const { install, Browser, detectBrowserPlatform } = require('@puppeteer/browsers');
 const qrcode = require('qrcode');
 const multer = require('multer');
 const csv = require('csv-parser');
@@ -8,7 +9,7 @@ const path = require('path');
 
 const app = express();
 
-// Ensure uploads directory exists on Render container boot
+// Ensure uploads directory exists on container boot
 const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
@@ -19,6 +20,7 @@ const upload = multer({ dest: uploadDir });
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json());
 
+let client = null;
 let qrCodeDataUrl = null;
 let clientStatus = 'INITIALIZING'; // INITIALIZING, QR_READY, READY, DISCONNECTED
 let isSending = false;
@@ -31,68 +33,24 @@ function addLog(message) {
     console.log(`[${time}] ${message}`);
 }
 
-function findChromeExecutable(baseDir) {
-    if (!fs.existsSync(baseDir)) return null;
-    const stack = [baseDir];
-    while (stack.length > 0) {
-        const current = stack.pop();
-        const entries = fs.readdirSync(current, { withFileTypes: true });
-        for (const entry of entries) {
-            const fullPath = path.join(current, entry.name);
-            if (entry.isDirectory()) {
-                stack.push(fullPath);
-            } else if (entry.name === 'chrome' || entry.name === 'chrome-headless-shell') {
-                return fullPath;
-            }
-        }
-    }
-    return null;
+async function ensureChromeInstalled() {
+    const cacheDir = '/tmp/chrome-cache';
+    const platform = detectBrowserPlatform();
+    const version = '146.0.7680.31';
+
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+
+    addLog(`Installing Chrome ${version} into ${cacheDir}...`);
+    const installed = await install({
+        browser: Browser.CHROME,
+        buildId: version,
+        cacheDir,
+        platform
+    });
+    addLog(`Chrome ready at: ${installed.executablePath}`);
+    return installed.executablePath;
 }
-
-const cacheDir = process.env.PUPPETEER_CACHE_DIR || path.join(__dirname, 'chrome-bin');
-const detectedChrome = findChromeExecutable(cacheDir);
-addLog(`Chrome cache path: ${cacheDir} | Binary: ${detectedChrome || 'auto'}`);
-
-const client = new Client({
-    authStrategy: new LocalAuth({ dataPath: './wwebjs_session' }),
-    puppeteer: {
-        ...(detectedChrome ? { executablePath: detectedChrome } : {}),
-        headless: true,
-        args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage',
-            '--disable-accelerated-2d-canvas',
-            '--no-first-run',
-            '--no-zygote',
-            '--disable-gpu'
-        ]
-    }
-});
-
-client.on('qr', async (qr) => {
-    clientStatus = 'QR_READY';
-    qrCodeDataUrl = await qrcode.toDataURL(qr);
-    addLog('QR Code generated. Scan from dashboard.');
-});
-
-client.on('ready', () => {
-    clientStatus = 'READY';
-    qrCodeDataUrl = null;
-    addLog('WhatsApp client connected and ready!');
-});
-
-client.on('auth_failure', (msg) => {
-    clientStatus = 'DISCONNECTED';
-    addLog(`Authentication failure: ${msg}`);
-});
-
-client.on('disconnected', (reason) => {
-    clientStatus = 'DISCONNECTED';
-    addLog(`WhatsApp disconnected: ${reason}`);
-});
-
-client.initialize();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -158,7 +116,7 @@ app.get('/api/status', (req, res) => {
 });
 
 app.post('/api/send-csv', upload.single('file'), (req, res) => {
-    if (clientStatus !== 'READY') {
+    if (clientStatus !== 'READY' || !client) {
         return res.status(400).json({ error: 'WhatsApp is not connected yet.' });
     }
     if (isSending) {
@@ -200,3 +158,55 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on port ${PORT}`);
 });
+
+(async () => {
+    try {
+        const executablePath = await ensureChromeInstalled();
+
+        client = new Client({
+            authStrategy: new LocalAuth({ dataPath: '/tmp/wwebjs_session' }),
+            puppeteer: {
+                executablePath,
+                headless: true,
+                args: [
+                    '--no-sandbox',
+                    '--disable-setuid-sandbox',
+                    '--disable-dev-shm-usage',
+                    '--disable-accelerated-2d-canvas',
+                    '--no-first-run',
+                    '--no-zygote',
+                    '--disable-gpu',
+                    '--single-process'
+                ]
+            }
+        });
+
+        client.on('qr', async (qr) => {
+            clientStatus = 'QR_READY';
+            qrCodeDataUrl = await qrcode.toDataURL(qr);
+            addLog('QR Code generated. Scan from dashboard.');
+        });
+
+        client.on('ready', () => {
+            clientStatus = 'READY';
+            qrCodeDataUrl = null;
+            addLog('WhatsApp client connected and ready!');
+        });
+
+        client.on('auth_failure', (msg) => {
+            clientStatus = 'DISCONNECTED';
+            addLog(`Authentication failure: ${msg}`);
+        });
+
+        client.on('disconnected', (reason) => {
+            clientStatus = 'DISCONNECTED';
+            addLog(`WhatsApp disconnected: ${reason}`);
+        });
+
+        await client.initialize();
+    } catch (err) {
+        clientStatus = 'DISCONNECTED';
+        addLog(`Startup error: ${err.message}`);
+        console.error(err);
+    }
+})();
