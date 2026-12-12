@@ -49,7 +49,7 @@ function findChromeExecutable(baseDir) {
     return null;
 }
 
-const cacheDir = process.env.PUPPETEER_CACHE_DIR || path.join(__dirname, '.cache', 'puppeteer');
+const cacheDir = process.env.PUPPETEER_CACHE_DIR || path.join(__dirname, 'chrome-bin');
 const detectedChrome = findChromeExecutable(cacheDir);
 addLog(`Chrome cache path: ${cacheDir} | Binary: ${detectedChrome || 'auto'}`);
 
