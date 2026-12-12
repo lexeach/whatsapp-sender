@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: whatsapp-bulk-sender
+    runtime: node
+    plan: starter # Recommended: Free tier sleeps after 15 mins of inactivity
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
