@@ -36,7 +36,6 @@ function addLog(message) {
 const client = new Client({
     authStrategy: new LocalAuth({ dataPath: './wwebjs_session' }),
     puppeteer: {
-        executablePath: puppeteer.executablePath(),
         headless: true,
         args: [
             '--no-sandbox',
@@ -49,7 +48,6 @@ const client = new Client({
         ]
     }
 });
-
 client.on('qr', async (qr) => {
     clientStatus = 'QR_READY';
     qrCodeDataUrl = await qrcode.toDataURL(qr);
