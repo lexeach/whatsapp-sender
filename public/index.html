@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhatsApp Sender (Render Server)</title>
+    <style>
+        body { font-family: system-ui, sans-serif; background: #f4f6f8; color: #1f2937; max-width: 800px; margin: 30px auto; padding: 0 20px; }
+        .card { background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        h2 { margin-top: 0; color: #075e54; }
+        .badge { display: inline-block; padding: 5px 12px; border-radius: 12px; font-size: 13px; font-weight: bold; }
+        .READY { background: #dcf8c6; color: #075e54; }
+        .QR_READY, .INITIALIZING { background: #fef3c7; color: #92400e; }
+        .DISCONNECTED { background: #fee2e2; color: #991b1b; }
+        label { display: block; font-weight: 600; margin: 14px 0 6px; }
+        input[type="file"], input[type="number"] { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; box-sizing: border-box; }
+        button { background: #25d366; color: #fff; border: none; padding: 12px 20px; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; margin-top: 16px; }
+        button:disabled { background: #9ca3af; cursor: not-allowed; }
+        button.stop { background: #dc2626; margin-left: 10px; }
+        button.secondary { background: #374151; font-size: 13px; padding: 8px 14px; margin-top: 0; }
+        #logs { background: #111827; color: #10b981; font-family: monospace; padding: 14px; border-radius: 6px; height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.5; }
+        #qr-container { text-align: center; margin-top: 15px; }
+        #qr-container img { border: 1px solid #e5e7eb; padding: 8px; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h2>WhatsApp Cloud Sender</h2>
+            <span id="status-badge" class="badge INITIALIZING">INITIALIZING...</span>
+        </div>
+        <div id="qr-container" style="display: none;">
+            <p>Open WhatsApp on your phone → <b>Linked Devices</b> → Scan QR:</p>
+            <img id="qr-img" src="" alt="WhatsApp QR Code" width="230" />
+        </div>
+    </div>
+
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h2>Upload Campaign CSV</h2>
+            <button type="button" class="secondary" onclick="downloadSampleCSV()">Download Sample CSV</button>
+        </div>
+
+        <form id="upload-form">
+            <label for="csv-file">1. Upload CSV File (Columns: <code>phone</code>, <code>message</code>)</label>
+            <input type="file" id="csv-file" accept=".csv" required />
+
+            <label for="delay">2. Time Gap Between Messages (seconds)</label>
+            <input type="number" id="delay" value="10" min="1" required />
+
+            <button type="submit" id="start-btn" disabled>Start Sending</button>
+            <button type="button" id="stop-btn" class="stop" style="display: none;" onclick="stopCampaign()">Stop Sending</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Live Server Logs</h2>
+        <div id="logs">Connecting to Render server...</div>
+    </div>
+
+    <script>
+        function downloadSampleCSV() {
+            const csvContent = "phone,message\n919876543210,\"Hello! This is a test message from Render.\"\n919123456789,\"Hi there, your update is ready.\"";
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "whatsapp_template.csv";
+            link.click();
+        }
+
+        async function fetchStatus() {
+            try {
+                const res = await fetch('/api/status');
+                const data = await res.json();
+
+                const badge = document.getElementById('status-badge');
+                badge.textContent = data.status;
+                badge.className = `badge ${data.status}`;
+
+                const qrContainer = document.getElementById('qr-container');
+                if (data.status === 'QR_READY' && data.qr) {
+                    qrContainer.style.display = 'block';
+                    document.getElementById('qr-img').src = data.qr;
+                } else {
+                    qrContainer.style.display = 'none';
+                }
+
+                const startBtn = document.getElementById('start-btn');
+                const stopBtn = document.getElementById('stop-btn');
+
+                if (data.isSending) {
+                    startBtn.disabled = true;
+                    startBtn.textContent = 'Sending in Progress...';
+                    stopBtn.style.display = 'inline-block';
+                } else {
+                    startBtn.disabled = data.status !== 'READY';
+                    startBtn.textContent = 'Start Sending';
+                    stopBtn.style.display = 'none';
+                }
+
+                if (data.logs && data.logs.length > 0) {
+                    document.getElementById('logs').innerHTML = data.logs.join('<br>');
+                }
+            } catch (err) {
+                console.error('Status check failed:', err);
+            }
+        }
+
+        document.getElementById('upload-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fileInput = document.getElementById('csv-file');
+            const delayInput = document.getElementById('delay');
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            formData.append('delay', delayInput.value);
+
+            const res = await fetch('/api/send-csv', { method: 'POST', body: formData });
+            const result = await res.json();
+            if (!res.ok) alert(result.error || 'Failed to start campaign');
+            fetchStatus();
+        });
+
+        async function stopCampaign() {
+            await fetch('/api/stop', { method: 'POST' });
+            fetchStatus();
+        }
+
+        setInterval(fetchStatus, 2500);
+        fetchStatus();
+    </script>
+</body>
+</html>
